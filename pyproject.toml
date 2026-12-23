@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "adapolar"
+version = "0.1.0.dev0"
+description = "AdaPolar: Noise-Aware Polar Optimization for Deep Learning"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.6"]
+
+[project.urls]
+Repository = "https://github.com/fg12345678901/AdaPolar"
+
+[tool.setuptools]
+py-modules = ["adapolar"]
