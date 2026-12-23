@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="426" viewBox="0 0 960 426" role="img" aria-labelledby="title desc">
+<title id="title">LLaMA-1.2B validation cross-entropy on FineWeb-Edu</title>
+<desc id="desc">From 2.1 to 25.2 billion tokens, the lines connect validation checkpoints every 500 updates. AdaPolar reaches 2.5331 at an estimated 16.2B tokens. AdamW reaches that loss at 25.2B. AdaPolar finishes at 2.4460.</desc>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="18" fill="#102D44">
+<text x="21.00" y="34.00" font-size="21" font-weight="600" fill="#102D44" text-anchor="start">Validation cross-entropy</text>
+<text x="938.00" y="34.00" font-size="18" font-weight="500" fill="#546A7A" text-anchor="end">LLaMA-1.2B  /  FineWeb-Edu</text>
+<line x1="91.00" y1="75.38" x2="864.00" y2="75.38" stroke="#DFE7ED" stroke-width="1"/>
+<text x="78.00" y="81.38" font-size="17" font-weight="400" fill="#546A7A" text-anchor="end">3.1</text>
+<line x1="91.00" y1="157.27" x2="864.00" y2="157.27" stroke="#DFE7ED" stroke-width="1"/>
+<text x="78.00" y="163.27" font-size="17" font-weight="400" fill="#546A7A" text-anchor="end">2.9</text>
+<line x1="91.00" y1="239.16" x2="864.00" y2="239.16" stroke="#DFE7ED" stroke-width="1"/>
+<text x="78.00" y="245.16" font-size="17" font-weight="400" fill="#546A7A" text-anchor="end">2.7</text>
+<line x1="91.00" y1="362.00" x2="864.00" y2="362.00" stroke="#ACBBC5" stroke-width="1"/>
+<text x="78.00" y="368.00" font-size="17" font-weight="400" fill="#546A7A" text-anchor="end">2.4</text>
+<line x1="91.00" y1="307.52" x2="864.00" y2="307.52" stroke="#8396A3" stroke-width="1.4" stroke-dasharray="5 5"/>
+<text x="78.00" y="313.52" font-size="18" font-weight="600" fill="#102D44" text-anchor="end">2.5331</text>
+<line x1="191.10" y1="362.00" x2="191.10" y2="367.00" stroke="#99ACBC" stroke-width="1"/>
+<text x="191.10" y="388.00" font-size="18" font-weight="400" fill="#546A7A" text-anchor="middle">5B</text>
+<line x1="357.94" y1="362.00" x2="357.94" y2="367.00" stroke="#99ACBC" stroke-width="1"/>
+<text x="357.94" y="388.00" font-size="18" font-weight="400" fill="#546A7A" text-anchor="middle">10B</text>
+<line x1="691.63" y1="362.00" x2="691.63" y2="367.00" stroke="#99ACBC" stroke-width="1"/>
+<text x="691.63" y="388.00" font-size="18" font-weight="400" fill="#546A7A" text-anchor="middle">20B</text>
+<text x="477.50" y="418.00" font-size="18" font-weight="500" fill="#546A7A" text-anchor="middle">Training tokens</text>
+<line x1="563.41" y1="138.94" x2="563.41" y2="362.00" stroke="#007F73" stroke-width="1.25" stroke-dasharray="4 5"/>
+<text x="563.41" y="388.00" font-size="19" font-weight="700" fill="#007F73" text-anchor="middle">16.2B</text>
+<line x1="864.00" y1="138.94" x2="864.00" y2="362.00" stroke="#657B8C" stroke-width="1.25" stroke-dasharray="4 5"/>
+<text x="864.00" y="388.00" font-size="19" font-weight="700" fill="#657B8C" text-anchor="middle">25.2B</text>
+<line x1="565.41" y1="142.94" x2="862.00" y2="142.94" stroke="#17519A" stroke-width="1.8"/>
+<path d="M563.41 142.94 l10 -5 v10 Z" fill="#17519A"/>
+<path d="M864.00 142.94 l-10 -5 v10 Z" fill="#17519A"/>
+<text x="713.70" y="128.94" font-size="23" font-weight="700" fill="#17519A" text-anchor="middle">36% fewer tokens</text>
+<polyline points="94.24,74.47 111.74,107.07 129.23,127.24 146.73,141.65 164.22,154.54 181.71,167.69 199.21,182.97 216.70,191.41 234.20,200.61 251.69,208.71 269.19,213.00 286.68,215.73 304.18,220.18 321.67,221.11 339.16,228.08 356.66,231.46 374.15,238.73 391.65,243.27 409.14,247.74 426.64,250.43 444.13,254.84 461.63,258.53 479.12,260.83 496.62,261.99 514.11,266.95 531.60,267.91 549.10,271.64 566.59,276.01 584.09,280.05 601.58,282.80 619.08,285.12 636.57,287.94 654.07,289.40 671.56,291.32 689.05,293.72 706.55,295.07 724.04,296.77 741.54,299.55 759.03,301.40 776.53,303.53 794.02,304.46 811.52,306.09 829.01,306.75 846.51,307.05 864.00,307.52" stroke="#657B8C" fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="94.24,175.80 111.74,195.73 129.23,209.07 146.73,217.38 164.22,226.31 181.71,231.04 199.21,235.95 216.70,242.80 234.20,249.07 251.69,255.23 269.19,258.34 286.68,260.90 304.18,264.08 321.67,265.16 339.16,269.46 356.66,272.39 374.15,274.69 391.65,278.49 409.14,282.50 426.64,285.67 444.13,290.11 461.63,293.82 479.12,296.24 496.62,299.02 514.11,301.86 531.60,303.69 549.10,305.01 566.59,308.08 584.09,310.97 601.58,314.23 619.08,317.03 636.57,320.16 654.07,322.44 671.56,323.89 689.05,326.33 706.55,328.98 724.04,330.66 741.54,331.91 759.03,333.99 776.53,336.07 794.02,337.89 811.52,340.01 829.01,341.31 846.51,342.44 864.00,343.18" stroke="#007F73" fill="none" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="234.20" y="183.61" font-size="22" font-weight="700" fill="#657B8C" text-anchor="start">AdamW</text>
+<text x="234.20" y="284.07" font-size="22" font-weight="700" fill="#007F73" text-anchor="middle">AdaPolar</text>
+<circle cx="864.00" cy="307.52" r="6.5" fill="#657B8C" stroke="white" stroke-width="2.5"/>
+<text x="877.00" y="313.52" font-size="18" font-weight="650" fill="#657B8C" text-anchor="start">2.5331</text>
+<circle cx="864.00" cy="343.18" r="6.5" fill="#007F73" stroke="white" stroke-width="2.5"/>
+<text x="877.00" y="349.18" font-size="18" font-weight="650" fill="#007F73" text-anchor="start">2.4460</text>
+<circle cx="563.41" cy="307.52" r="7.4" fill="#007F73" stroke="white" stroke-width="2.5"/>
+</g>
+</svg>

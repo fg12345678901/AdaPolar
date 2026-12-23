@@ -1,126 +1,135 @@
 <h1 align="center">AdaPolar</h1>
 
-<p align="center">
-  <strong>Noise-Aware Polar Optimization for Deep Learning</strong>
-</p>
+<p align="center"><strong>Noise-Aware Polar Optimization for Deep Learning</strong></p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="adapolar.py">Source</a> ·
-  <a href="examples">Examples</a> ·
-  <a href="#training-and-evaluation">Usage</a> ·
-  <a href="#pretraining-results">Results</a>
+  <a href="examples/train_lm.py">Train an LM</a> ·
+  <a href="docs/training.md">Tuning guide</a> ·
+  <a href="#results">Results</a>
 </p>
 
-AdaPolar is a single-file PyTorch optimizer with **one base learning rate** for the whole model.
-It equalizes gradient scales before deciding which directions to amplify.
-
-On [LLaMA-1.2B](#pretraining-results), it matched AdamW's final loss with **36% fewer tokens** and **34% less wall time**.
+AdaPolar is a PyTorch optimizer that amplifies weak, consistent signals while damping
+noise. Copy [`adapolar.py`](adapolar.py) next to your script and use **one base learning rate**
+from token embeddings to the output head.
 
 ```python
 from adapolar import AdaPolar
 optimizer = AdaPolar(model, lr=3e-3)
 ```
 
-[![A weak, steady direction starts at 0.20 and reaches 0.99 after whitening and damped polar filtering. A noisy direction starts at 1.00 and ends at 0.48.](assets/overview.png)](assets/overview.png)
+On [LLaMA-1.2B](#results), AdaPolar matched AdamW's final validation loss in **19.9 hours
+vs. 30.0 hours**, using **36% fewer tokens**.
 
-**Why normalize first?** In this example, purple and orange have the same raw momentum
-(1.00), but orange varies much more across minibatches. Green is weak (0.20) and steady.
-After whitening and damped polar filtering, green gets roughly twice the update of
-orange (0.99 vs. 0.48).
+[![Purple and orange start with the same momentum. Whitening separates the two. The weaker green direction persists across batches and gets a larger update than orange.](assets/overview.png)](assets/overview.png)
+
+**Why does the weaker signal get the larger update?** Purple and orange have the same
+raw momentum (1.00), but orange varies much more across minibatches. Green starts at
+just 0.20 and stays consistent. AdaPolar first equalizes gradient scales, then damps
+unreliable directions. In this example, green ends up at **0.99** and orange at **0.48**.
 
 ## Quick start
 
-Use Python 3.10+ and PyTorch 2.6+. If you already have PyTorch, copy
-[`adapolar.py`](adapolar.py) next to your training script. It needs only PyTorch and the
-Python standard library.
-
-To install from source and try the [CPU example](examples/quickstart.py), use these commands.
+Use Python 3.10+ and PyTorch 2.6+. You can [copy the single file](adapolar.py)
+or install from source and try a causal Transformer on CPU.
 
 ```bash
 git clone https://github.com/fg12345678901/AdaPolar.git
 cd AdaPolar
 python -m pip install .
-python examples/quickstart.py
+python examples/train_lm.py
 ```
 
-The example generates two concentric rings and trains a small classifier for 100 steps.
-On CPU with PyTorch 2.8, validation loss fell from **0.6941** to **0.4419** using averaged
-weights for the final evaluation. No dataset download is needed.
+The [Transformer](examples/train_lm.py) learns to continue a repeating four-token
+pattern. It prints the parameter roles and compares live and averaged weights on
+held-out sequences. For a smaller first test, run [`python examples/quickstart.py`](examples/quickstart.py).
+Both generate their own data.
 
-## Training and evaluation
+## Use it in your training loop
 
-Move your model to its training device first. Pass the **model itself** to AdaPolar so it
-can identify embeddings, output heads, convolution groups, and other parameter roles.
+Move your model to its training device, then pass the **model itself** to AdaPolar.
+That lets it identify embedding tables and output heads.
+
+```diff
+- optimizer = torch.optim.AdamW(model.parameters(), lr=adamw_lr)
++ optimizer = AdaPolar(model, lr=3e-3)
+```
+
+Keep your forward pass and loss. If you use a per-update scheduler, build it on the
+new optimizer and advance it after successful updates.
+
+```python
+optimizer.zero_grad(set_to_none=True)
+loss = loss_fn(model(inputs), targets)
+loss.backward()
+optimizer.step()
+if not optimizer.last_step_skipped:
+    scheduler.step()
+```
+
+AdaPolar tracks an exponential moving average (EMA) by default. Use it for validation
+and inference. Exiting the context restores your live weights.
 
 ```python
 import torch
-from adapolar import AdaPolar
 
-optimizer = AdaPolar(model, lr=3e-3)
-model.train()
-for inputs, targets in train_loader:
-    optimizer.zero_grad(set_to_none=True)
-    loss = loss_fn(model(inputs), targets)
-    loss.backward()
-    optimizer.step()
-```
-
-AdaPolar tracks an exponential moving average (EMA) of the weights by default.
-Use the averaged weights for validation and inference. Leaving the context restores
-the training weights.
-
-```python
 model.eval()
 with optimizer.average_parameters(), torch.no_grad():
-    logits = model(validation_inputs)
+    predictions = model(validation_inputs)
 model.train()
 ```
 
-### Saving and resuming
+**Export** the model inside the context. **Resume training** from a checkpoint saved
+outside it, including the optimizer and scheduler states.
+[See both in a working example](examples/checkpoint.py).
 
-| Goal | When to save | What to save |
-| --- | --- | --- |
-| Export for inference | Inside `optimizer.average_parameters()` | `model.state_dict()` |
-| Resume training | After leaving the context | Model, optimizer (includes EMA), and scheduler states |
+## Choose a learning rate
 
-Run `python examples/checkpoint.py` to [verify both paths](examples/checkpoint.py).
-It checks the exported predictions, reloads a single-process checkpoint, and takes the next training step.
+| Training setup | Peak LR | Weight decay |
+| --- | ---: | ---: |
+| [Pretraining defaults](docs/training.md#choosing-a-learning-rate) | `3e-3` | `0.10` |
+| [LLaMA-160M and 360M pretraining](docs/training.md#pretraining) | `4.5e-3` | `0.10` |
+| [LLaMA-1.2B pretraining](docs/training.md#pretraining) | `2.25e-3` | `0.10` |
+| [RoBERTa and Qwen LoRA experiments](docs/training.md#lora) | `1e-3` | `0.001` |
 
-### Practical settings
+For a new workload, tune the peak LR with your batch size and schedule held fixed.
+The [training guide](docs/training.md) covers the measured LR sweeps,
+[full fine-tuning](docs/training.md#full-fine-tuning), [gradient accumulation](docs/training.md#training-loop),
+and [distributed checkpoints](docs/training.md#distributed-training).
 
-- **Pretraining.** The defaults are `lr=3e-3` and `weight_decay=0.10`. Tune the base learning rate for your training budget.
-- **Fine-tuning.** Set `mode="finetune"`. The default weight decay becomes `0.01` and pulls regularized weights toward their initial values.
-- **Parameter groups.** Use `AdaPolar(groups, model=model)` to retain module information. Inspect `optimizer.audit_roles()` when using custom layers or LoRA. Embeddings require dense gradients (`sparse=False`).
-- **LR schedules.** Call `scheduler.step()` after `optimizer.step()` only when `optimizer.last_step_skipped` is false. This keeps the schedule aligned if AdaPolar rejects nonfinite gradients.
-- **Distributed checkpoints.** With optimizer state sharded across DDP ranks, call `optimizer.consolidate_state_dict(to_rank=0)` on every rank and save the result on rank 0.
+## Results
 
-## Pretraining results
+We trained LLaMA-1.2B on FineWeb-Edu with four H100s. At the same validation
+cross-entropy of **2.5331**, AdaPolar used **36% fewer tokens** and **34% less training time**.
 
-On **LLaMA-1.2B** trained on FineWeb-Edu with four H100s, AdaPolar matched AdamW's
-final validation cross-entropy of 2.5331 in **36% fewer tokens** and **34% less wall time**.
+[![AdaPolar reaches validation cross-entropy 2.5331 at about 16.2B tokens. AdamW reaches it at 25.2B.](assets/llama-1.2b.svg)](assets/llama-1.2b.svg)
 
-| Optimizer | Tokens to 2.5331 | Time to 2.5331 | Full run (25.2B tokens) | Final validation loss |
+The plot shows checkpoints every 500 updates from 2.1B tokens onward.
+We estimate when AdaPolar reaches 2.5331 by linear interpolation between checkpoints.
+
+| Optimizer | Tokens to 2.5331 | Time to 2.5331 | Full 25.2B run | Final loss |
 | --- | ---: | ---: | ---: | ---: |
 | AdamW | 25.2B | 30.0 h | 30.0 h | 2.5331 |
 | AdaPolar | **16.2B** | **19.9 h** | 31.0 h | **2.4460** |
 
-The paper reports AdaPolar with averaged weights. Its unaveraged final loss was **2.4562**.
-This run used a base learning rate of `2.25e-3` for AdaPolar and `7.5e-4` for AdamW, both
-with cosine decay.
+At the full token budget, AdaPolar took 3.5% longer. Its validation loss was
+**2.4562** with live weights and **2.4460** with EMA. AdamW used its final live weights.
+See the [training settings and memory measurements](docs/training.md#pretraining).
 
 ## Reference implementation
 
-[`adapolar.py`](adapolar.py) matches the standalone implementation identified in Appendix B
-of *AdaPolar: Noise-Aware Polar Optimization for Deep Learning*. The paper calls the
-five-step polynomial **Monotone-Q5**. Its original code identifier is `monotone_s8`.
-
-Run `python adapolar.py` for the built-in checks, including checkpoint recovery,
-EMA, and handling of nonfinite gradients. The checks and both examples passed on CPU
-with PyTorch 2.6, 2.7, 2.8, and 2.9. PyTorch 2.9 may warn about the older TF32 API.
+[`adapolar.py`](adapolar.py) matches the implementation identified in Appendix B of
+*AdaPolar: Noise-Aware Polar Optimization for Deep Learning*. The five-step polynomial
+**Monotone-Q5** is named `monotone_s8` in the source.
 
 <details>
-<summary>Verify the source file</summary>
+<summary>Compatibility, self-tests and source checksum</summary>
+
+Run `python adapolar.py` to check checkpoint recovery, EMA, and handling of nonfinite
+gradients. The checks and examples passed on CPU with PyTorch 2.6, 2.7, 2.8, and 2.9.
+PyTorch 2.9 may warn about the older TF32 API.
+
+Verify the file from the repository root.
 
 ```bash
 python -c "import hashlib, pathlib; print(hashlib.sha256(pathlib.Path('adapolar.py').read_bytes()).hexdigest())"
