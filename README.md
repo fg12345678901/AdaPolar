@@ -89,14 +89,14 @@ outside it, including the optimizer and scheduler states.
 the closest tested setting below. On LLaMA-1.2B, the default reached **2.44634**
 EMA loss, just **0.00037** above the reported run at `2.25e-3`.
 
-| Training setup | Peak LR | Weight decay |
+| Training setup | Peak&nbsp;rate | Weight decay |
 | --- | ---: | ---: |
 | [Pretraining defaults](docs/training.md#choosing-a-learning-rate) | `3e-3` | `0.10` |
-| [LLaMA-160M and 360M pretraining](docs/training.md#pretraining) | `4.5e-3` | `0.10` |
-| [LLaMA-1.2B pretraining](docs/training.md#pretraining) | `2.25e-3` | `0.10` |
+| [LLaMA-160M / 360M](docs/training.md#pretraining) | `4.5e-3` | `0.10` |
+| [LLaMA-1.2B](docs/training.md#pretraining) | `2.25e-3` | `0.10` |
 | [Image restoration](docs/training.md#other-workloads) | `3e-3` | `0.05` |
 | [Nanopore basecalling](docs/training.md#other-workloads) | `3e-3` | `0.02` |
-| [RoBERTa and Qwen LoRA experiments](docs/training.md#lora) | `1e-3` | `0.001` |
+| [RoBERTa / Qwen LoRA](docs/training.md#lora) | `1e-3` | `0.001` |
 
 **Changing batch size?** See [48 runs across eight batch and noise settings](docs/training.md#batch-size-and-noise)
 to decide when to try a second rate. The [training guide](docs/training.md) also covers
