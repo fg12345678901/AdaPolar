@@ -1,6 +1,6 @@
 # Training with AdaPolar
 
-[Pretraining](#pretraining) · [LoRA](#lora) · [Full fine-tuning](#full-fine-tuning) · [EMA](#ema-and-checkpoints) · [DDP](#distributed-training)
+[Learning rates](#choosing-a-learning-rate) · [Pretraining](#pretraining) · [LoRA](#lora) · [Full fine-tuning](#full-fine-tuning) · [EMA](#ema-and-checkpoints) · [DDP](#distributed-training)
 
 ## Replacing AdamW or Muon
 
@@ -26,16 +26,25 @@ for role, group in optimizer.audit_roles().items():
 
 ## Choosing a learning rate
 
-**My AdamW run uses `3e-4`. What should I try?** For pretraining, start with the
-closest AdaPolar run below, or try the default `3e-3`. On LLaMA-1.2B we used
-`7.5e-4` for AdamW and `2.25e-3` for AdaPolar. That pair alone cannot tell us how
-to convert an AdamW learning rate on another task. For adapters, use the
-[LoRA settings](#lora).
+Set one peak LR for the model. Choose its value for the workload. The default
+`3e-3` is a starting point for **pretraining**. For adapters, start with the
+[LoRA recipe](#lora). For [full fine-tuning](#full-fine-tuning), set the LR explicitly.
 
-If you have budget for three short pretraining runs, compare `1.5e-3`, `3e-3`,
-and `4.5e-3`. Keep initialization, token order, global batch size, update count, and
-schedule fixed. Compare EMA validation loss on the same held-out tokens. Record the
-live loss alongside it. Confirm close results over a longer run before picking a winner.
+**How much tuning is worth doing?**
+
+- **One run.** Use the closest [tested pretraining setup](#pretraining) or start at
+  `3e-3`. Pick the rate independently of your AdamW LR. For example, on LLaMA-1.2B
+  we used `7.5e-4` for AdamW and `2.25e-3` for AdaPolar.
+- **One extra trial.** Alongside `3e-3`, try `2.25e-3` for a setup like our 1.2B run
+  or `4.5e-3` for one like our 360M run. For small models with a larger batch,
+  the [29M sweep](#batch-size-and-noise) suggests testing `6e-3`.
+- **Three short trials on a new model.** A useful first bracket is `1.5e-3`,
+  `3e-3`, and `4.5e-3`. If the best result is at an edge, try one more rate
+  on that side before committing to a long run.
+
+Hold initialization, token order, tokens per update, update count, and schedule
+fixed. Compare EMA validation loss on the same held-out tokens and record live
+loss alongside it. If two rates are close, extend both runs or repeat with a new seed.
 
 ### What the sweeps showed
 
@@ -62,6 +71,53 @@ The short runs used 80 warmup updates. The full runs used 480.
 | `4.5e-3` | 3.02802 |
 | `6e-3` | 3.03080 |
 
+Over the full budget, `4.5e-3` also beat `6e-3` on both 160M (3.04760 vs. 3.05296)
+and 360M (2.76668 vs. 2.77151). We tested `3e-3` only in the 360M pilot at these
+two model sizes.
+
+</details>
+
+### Batch size and noise
+
+**When is a second rate useful?** On ModernLLaMA-29M, `3e-3` gave the lowest EMA
+loss at 2K and 8K tokens per update. At 128K, switching to `6e-3` cut the gap to
+the best tested rate from **0.05338** to **0.01287** nats.
+
+[![Extra loss above the best of six AdaPolar rates. The default 3e-3 wins three rows, 6e-3 wins four and 1.2e-2 wins the 128K row.](../assets/lr-sweep.svg)](../assets/lr-sweep.svg)
+
+Read **across** each row. Every cell is one 1,200-update FineWeb run with the
+same seed. Larger batches saw more tokens. The top four rows vary tokens per
+update with gradient norm clipping at 1.0. The bottom four vary the strength of
+added heavy-tailed noise (Student's t with 3 degrees of freedom) at 32K tokens
+per update with clipping off. The two 32K rows without added noise use different
+clipping settings.
+
+Looking back at the completed sweep, the better of `3e-3` and `6e-3` matched the
+best of all six rates in **7 of 8** settings. Only the 128K row favored `1.2e-2`.
+We chose this pair after seeing the results. For larger models, use the
+[model-specific comparisons](#what-the-sweeps-showed) above.
+
+<details>
+<summary>Exact EMA losses and sweep settings</summary>
+
+Each row shows final validation cross-entropy in nats. In all eight settings,
+AdaPolar at `3e-3` finished below the best of AdamW's own six peak rates.
+
+| Setting | AdaPolar `3e-3` | AdaPolar `6e-3` | Best AdaPolar LR | Best AdaPolar loss | Best AdamW loss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2K tokens | 6.06079 | 6.09304 | `3e-3` | 6.06079 | 6.37877 |
+| 8K tokens | 5.33452 | 5.35263 | `3e-3` | 5.33452 | 5.76547 |
+| 32K tokens | 4.64329 | 4.60810 | `6e-3` | 4.60810 | 5.04256 |
+| 128K tokens | 4.20328 | 4.16277 | `1.2e-2` | 4.14990 | 4.44409 |
+| Noise 0 | 4.64970 | 4.59706 | `6e-3` | 4.59706 | 5.13127 |
+| Noise 0.8 | 4.85690 | 4.81466 | `6e-3` | 4.81466 | 5.24037 |
+| Noise 2.0 | 5.00294 | 4.98080 | `6e-3` | 4.98080 | 5.41834 |
+| Noise 5.0 | 5.19150 | 5.20376 | `3e-3` | 5.19150 | 5.76493 |
+
+All runs used 60 warmup updates, cosine decay to 10% of peak LR, weight decay
+0.10 and a common external power EMA. AdaPolar used `bias_lr_mult=0.2` and
+both basis block limits at 1024. The highlighted default refers to the peak LR.
+
 </details>
 
 ## Pretraining
@@ -86,6 +142,25 @@ AdaPolar sharded optimizer state. Batch size and sharding both affect these cost
 | AdamW | 63.3 GiB | 233.4k | 30.0 h |
 | Muon + AdamW | 55.8 GiB | 231.5k | 30.2 h |
 | AdaPolar | 62.7 GiB | 225.6k | 31.0 h |
+
+### Other workloads
+
+We also used `3e-3` in the runs below. These are measured starting points.
+Each row uses its own training budget and weight decay.
+
+| Workload | Budget | Weight decay | Final EMA metric |
+| --- | --- | ---: | --- |
+| ModernLLaMA-309M, FineWeb | 4,000 updates | 0.10 | 3.36884 / 3.33781 cross-entropy |
+| ConvNeXt-UNet, image restoration | 60 epochs | 0.05 | 25.52 dB mean PSNR |
+| Bonito, nanopore basecalling | 3,000 updates | 0.02 | 88.52% base accuracy |
+
+The 309M runs used the same seed and 262,144 tokens per update. After 50 warmup
+updates, the LR stayed constant until the final 20% (cosine decay) or 40%
+(linear decay) of training, respectively. The two scores compare schedules.
+
+The restoration and basecalling results are each means over three seeds. Both used
+`bias_lr_mult=0.2`, basis block limits of 1024 and the same external EMA as the
+29M sweep. For adapters, we used a smaller [shared LR for both factors](#lora).
 
 ## Training loop
 

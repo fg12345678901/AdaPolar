@@ -85,15 +85,21 @@ outside it, including the optimizer and scheduler states.
 
 ## Choose a learning rate
 
+**One base LR per run.** For language model pretraining, start with `3e-3` or use
+the closest tested setting below. On LLaMA-1.2B, the default reached **2.44634**
+EMA loss, just **0.00037** above the reported run at `2.25e-3`.
+
 | Training setup | Peak LR | Weight decay |
 | --- | ---: | ---: |
 | [Pretraining defaults](docs/training.md#choosing-a-learning-rate) | `3e-3` | `0.10` |
 | [LLaMA-160M and 360M pretraining](docs/training.md#pretraining) | `4.5e-3` | `0.10` |
 | [LLaMA-1.2B pretraining](docs/training.md#pretraining) | `2.25e-3` | `0.10` |
+| [Image restoration](docs/training.md#other-workloads) | `3e-3` | `0.05` |
+| [Nanopore basecalling](docs/training.md#other-workloads) | `3e-3` | `0.02` |
 | [RoBERTa and Qwen LoRA experiments](docs/training.md#lora) | `1e-3` | `0.001` |
 
-For a new workload, tune the peak LR with your batch size and schedule held fixed.
-The [training guide](docs/training.md) covers the measured LR sweeps,
+**Changing batch size?** See [48 runs across eight batch and noise settings](docs/training.md#batch-size-and-noise)
+to decide when to try a second rate. The [training guide](docs/training.md) also covers
 [full fine-tuning](docs/training.md#full-fine-tuning), [gradient accumulation](docs/training.md#training-loop),
 and [distributed checkpoints](docs/training.md#distributed-training).
 
