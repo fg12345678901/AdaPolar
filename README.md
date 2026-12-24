@@ -131,9 +131,10 @@ See the [training settings and memory measurements](docs/training.md#pretraining
 <details>
 <summary>Compatibility, self-tests and source checksum</summary>
 
-Run `python adapolar.py` to check checkpoint recovery, EMA, and handling of nonfinite
-gradients. The checks and examples passed on CPU with PyTorch 2.6, 2.7, 2.8, and 2.9.
-PyTorch 2.9 may warn about the older TF32 API.
+Run `python adapolar.py` and `python -m unittest discover -s tests` to check checkpoint
+recovery, EMA, rotated moment stability, and handling of nonfinite gradients. The checks
+and examples passed on CPU with PyTorch 2.6, 2.7, 2.8, and 2.9. PyTorch 2.9 may warn
+about the older TF32 API.
 
 Verify the file from the repository root.
 
@@ -141,7 +142,13 @@ Verify the file from the repository root.
 python -c "import hashlib, pathlib; print(hashlib.sha256(pathlib.Path('adapolar.py').read_bytes()).hexdigest())"
 ```
 
-Expected SHA-256
+Expected SHA-256 (`v1.0.1`, `main` — adds rotated-space 2D moment combination and non-refresh realizability floor for rank-deficient / unnormalized `loss.sum()` gradients; matches `v1.0.0-paper` to `< 1e-12` in FP64 on full-rank gradients)
+
+```text
+0247272f8bb87ceb30db984b8d93b246299d82c6d7204b6721ca4ea448a55568
+```
+
+Frozen paper snapshot (`git checkout v1.0.0-paper`)
 
 ```text
 25f5962ff89257237466875ab95a0e355a9d1b80a952a900402dd33c4bfe4ff8

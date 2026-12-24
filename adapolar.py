@@ -283,6 +283,37 @@ def _schur_carry_transport_blocks(
 
 
 @torch.no_grad()
+def _enforce_rotated_moment_realizability(
+    v_rot_blk: torch.Tensor,
+    m_prev_rot_blk: torch.Tensor,
+    cov_prev: float | torch.Tensor,
+    *,
+    nb: int = 1,
+    bsz: int = 0,
+) -> None:
+    """Enforce Theorem 3.2's rotated moment realizability floor `V_{t-1} >= (E_{t-1} Q_t)^2 / C_{t-1}` in place."""
+    min_c = 1e-300 if v_rot_blk.dtype == torch.float64 else 1e-36
+    if torch.is_tensor(cov_prev):
+        cv = cov_prev.to(dtype=v_rot_blk.dtype)
+        active = (cv > min_c) & torch.isfinite(cv)
+        inv_sqrt_c = torch.where(active, cv.clamp_min(min_c).rsqrt(), torch.zeros_like(cv))
+        if nb == 1:
+            coh_floor = torch.mul(m_prev_rot_blk, inv_sqrt_c).square_()
+        else:
+            b_cnt, m_l, k_tot = m_prev_rot_blk.shape
+            inv_b = inv_sqrt_c.reshape(b_cnt, nb, m_l, 1).permute(0, 2, 1, 3)
+            coh_floor = m_prev_rot_blk.reshape(b_cnt, m_l, nb, bsz).mul(inv_b).square_().reshape(b_cnt, m_l, k_tot)
+    else:
+        c_f = float(cov_prev)
+        if (not math.isfinite(c_f)) or c_f <= min_c:
+            return
+        inv_sqrt_c_f = 1.0 / math.sqrt(c_f)
+        coh_floor = torch.mul(m_prev_rot_blk, inv_sqrt_c_f).square_()
+    coh_floor.nan_to_num_(nan=0.0, posinf=0.0, neginf=0.0)
+    torch.maximum(v_rot_blk, coh_floor, out=v_rot_blk)
+
+
+@torch.no_grad()
 def _qr_axes_only(gram: torch.Tensor, prev_axis: torch.Tensor, *, allow_gpu_scholqr2: bool = True, ieee_qr_check: bool = True) -> torch.Tensor:
     """Scale-invariant coalesced sorted subspace iteration + FP64 2-pass Shifted Cholesky-QR2 (with Householder fallback)."""
     bsz, b, _ = gram.shape
@@ -2150,10 +2181,16 @@ class AdaPolar(Optimizer):
 
                 g_rot = self._rot_into(y_g, ax_rot_sub, b_sub, m_long, k, nb, bsz)
 
+            b1_eff = (b1 * b1) if nesterov_2d else b1
+            m_prev_rot = (
+                self._rot_into(exp_sub, ax_rot_sub, b_sub, m_long, k, nb, bsz)
+                if prev_p_step >= 1
+                else None
+            )
+            hits: torch.Tensor | None = None
             if bank.is_sparse_cov:
                 assert bank._row_cov is not None
                 cov_sub = bank._row_cov[s * nb : e * nb]
-                rc_cap = 1e300 if cov_sub.dtype == torch.float64 else 1e38
                 if nb == 1:
                     hits = y_g.ne(0).any(dim=-1, keepdim=True).to(dtype=cov_sub.dtype)
                 else:
@@ -2165,15 +2202,23 @@ class AdaPolar(Optimizer):
                         .any(dim=-1, keepdim=True)
                         .to(dtype=cov_sub.dtype)
                     )
-                cov_sub.mul_(_default_scalar(cov_decay)).add_(hits, alpha=cov_alpha).clamp_(max=rc_cap)
-
             exp_sub.lerp_(y_g, 1.0 - b1)
-            if nesterov_2d:
-                y_m = y_g.lerp_(exp_sub, b1).mul_(inv_bc1)
+            del y_g
+
+            if m_prev_rot is not None:
+                cov_prev_sub = bank._row_cov[s * nb : e * nb] if bank.is_sparse_cov else bank._dense_cov
+                _enforce_rotated_moment_realizability(vrot_sub, m_prev_rot, cov_prev_sub, nb=nb, bsz=bsz)
+                m_rot = m_prev_rot.mul_(b1_eff).add_(g_rot, alpha=1.0 - b1_eff).mul_(inv_bc1)
+                del m_prev_rot
             else:
-                y_m = torch.mul(exp_sub, inv_bc1, out=y_g)
-            m_rot = self._rot_into(y_m, ax_rot_sub, b_sub, m_long, k, nb, bsz)
-            del y_m, y_g
+                m_rot = g_rot.clone()
+
+            if bank.is_sparse_cov:
+                assert bank._row_cov is not None and hits is not None
+                cov_sub = bank._row_cov[s * nb : e * nb]
+                rc_cap = 1e300 if cov_sub.dtype == torch.float64 else 1e38
+                cov_sub.mul_(_default_scalar(cov_decay)).add_(hits, alpha=cov_alpha).clamp_(max=rc_cap)
+                del hits
 
             w_refs_sub = bank.w_refs[s:e]
             if bank.is_lookup_or_lowrank:
@@ -2377,20 +2422,11 @@ class AdaPolar(Optimizer):
                 st["_row_cov"] = rc_fb
 
         exp_avg = st["exp_avg"]
-        e_prev_3d = (
-            (exp_avg.reshape(num_g, m, n).transpose(1, 2) if tr else exp_avg.reshape(num_g, m, n)).clone()
-            if (do_refresh and prev_p_step >= 1)
-            else None
-        )
-        exp_avg.lerp_(grad_3d.reshape_as(exp_avg), 1.0 - b1)
+        e_prev_3d = exp_avg.reshape(num_g, m, n).transpose(1, 2) if tr else exp_avg.reshape(num_g, m, n)
         bc2 = 1.0 - b2**p_step
-        if nesterov_2d:
-            bc1 = 1.0 - b1 ** (p_step + 1)
-            mom_3d = grad_3d.lerp(exp_avg.reshape(num_g, m, n), b1) / bc1
-        else:
-            bc1 = 1.0 - b1**p_step
-            mom_3d = exp_avg.reshape(num_g, m, n) / bc1
-        y_m_3d = mom_3d.transpose(1, 2) if tr else mom_3d
+        bc1 = (1.0 - b1 ** (p_step + 1)) if nesterov_2d else (1.0 - b1**p_step)
+        inv_bc1 = 1.0 / bc1
+        b1_eff = (b1 * b1) if nesterov_2d else b1
 
         v_rot_3d = st["v_rot"].view(num_g, m_long, k)
         yg_safe = y_g_3d
@@ -2399,12 +2435,12 @@ class AdaPolar(Optimizer):
         if uniform_blocks and len(blocks) == 1:
             g_new = torch.baddbmm(st["gram"], yg_safe.transpose(1, 2), yg_safe, beta=GRAM_BETA, alpha=1.0 - GRAM_BETA)
             st["gram"].copy_(g_new)
+            cov_arg = st["_row_cov"] if is_sparse_fb else cov_prev
             if do_refresh:
                 ax_old = st["axis"]
                 ax_new = _qr_axes_only(st["gram"], ax_old, ieee_qr_check=self.ieee_qr_check, allow_gpu_scholqr2=allow_fast_fb)
                 st["axis"] = ax_new
-                if prev_p_step >= 1 and e_prev_3d is not None:
-                    cov_arg = st["_row_cov"] if is_sparse_fb else cov_prev
+                if prev_p_step >= 1:
                     v_rot_3d.copy_(
                         _schur_carry_transport_blocks(
                             e_prev_3d, v_rot_3d, ax_old, ax_new, cov_arg, ieee_fp32=is_ieee, rot_dtype=rdt
@@ -2412,7 +2448,12 @@ class AdaPolar(Optimizer):
                     )
             ax_r = st["axis"].to(rdt)
             g_rot_3d = torch.bmm(y_g_3d.to(rdt), ax_r).to(y_g_3d.dtype)
-            m_rot_3d = torch.bmm(y_m_3d.to(rdt), ax_r).to(y_m_3d.dtype)
+            if prev_p_step >= 1:
+                m_rot_3d = torch.bmm(e_prev_3d.to(rdt), ax_r).to(y_g_3d.dtype)
+                _enforce_rotated_moment_realizability(v_rot_3d, m_rot_3d, cov_arg)
+                m_rot_3d.mul_(b1_eff).add_(g_rot_3d, alpha=1.0 - b1_eff).mul_(inv_bc1)
+            else:
+                m_rot_3d = g_rot_3d.clone()
             if is_sparse_fb:
                 hits_fb = y_g_3d.ne(0).any(dim=-1, keepdim=True).to(dtype=rc_fb_dt)
                 st["_row_cov"].mul_(cov_dec_fb).add_(hits_fb, alpha=cov_alpha).clamp_(max=rc_fb_cap)
@@ -2421,14 +2462,14 @@ class AdaPolar(Optimizer):
             yg_b = yg_safe.reshape(num_g, m_long, nb, bsz).permute(0, 2, 1, 3).reshape(num_g * nb, m_long, bsz)
             g_new = torch.baddbmm(st["gram"], yg_b.transpose(1, 2), yg_b, beta=GRAM_BETA, alpha=1.0 - GRAM_BETA)
             st["gram"].copy_(g_new)
+            cov_arg = st["_row_cov"] if is_sparse_fb else cov_prev
             if do_refresh:
                 ax_old = st["axis"]
                 ax_new = _qr_axes_only(st["gram"], ax_old, ieee_qr_check=self.ieee_qr_check, allow_gpu_scholqr2=allow_fast_fb)
                 st["axis"] = ax_new
-                if prev_p_step >= 1 and e_prev_3d is not None:
+                if prev_p_step >= 1:
                     mb = e_prev_3d.reshape(num_g, m_long, nb, bsz).permute(0, 2, 1, 3).reshape(num_g * nb, m_long, bsz)
                     vb = v_rot_3d.reshape(num_g, m_long, nb, bsz).permute(0, 2, 1, 3).reshape(num_g * nb, m_long, bsz)
-                    cov_arg = st["_row_cov"] if is_sparse_fb else cov_prev
                     vn = _schur_carry_transport_blocks(mb, vb, ax_old, ax_new, cov_arg, ieee_fp32=is_ieee, rot_dtype=rdt)
                     v_rot_3d.copy_(vn.reshape(num_g, nb, m_long, bsz).permute(0, 2, 1, 3).reshape(num_g, m_long, k))
             ax_r = st["axis"].to(rdt)
@@ -2439,13 +2480,18 @@ class AdaPolar(Optimizer):
                 .permute(0, 2, 1, 3)
                 .reshape(num_g, m_long, k)
             )
-            m_rot_3d = (
-                torch.bmm(y_m_3d.reshape(num_g, m_long, nb, bsz).permute(0, 2, 1, 3).reshape(num_g * nb, m_long, bsz).to(rdt), ax_r)
-                .to(y_m_3d.dtype)
-                .reshape(num_g, nb, m_long, bsz)
-                .permute(0, 2, 1, 3)
-                .reshape(num_g, m_long, k)
-            )
+            if prev_p_step >= 1:
+                m_rot_3d = (
+                    torch.bmm(e_prev_3d.reshape(num_g, m_long, nb, bsz).permute(0, 2, 1, 3).reshape(num_g * nb, m_long, bsz).to(rdt), ax_r)
+                    .to(y_g_3d.dtype)
+                    .reshape(num_g, nb, m_long, bsz)
+                    .permute(0, 2, 1, 3)
+                    .reshape(num_g, m_long, k)
+                )
+                _enforce_rotated_moment_realizability(v_rot_3d, m_rot_3d, cov_arg, nb=nb, bsz=bsz)
+                m_rot_3d.mul_(b1_eff).add_(g_rot_3d, alpha=1.0 - b1_eff).mul_(inv_bc1)
+            else:
+                m_rot_3d = g_rot_3d.clone()
             if is_sparse_fb:
                 hits_fb = (
                     y_g_3d.reshape(num_g, m_long, nb, bsz)
@@ -2466,12 +2512,12 @@ class AdaPolar(Optimizer):
                 g_new = torch.baddbmm(gram_sub, yg_sub.transpose(1, 2), yg_sub, beta=GRAM_BETA, alpha=1.0 - GRAM_BETA)
                 gram_sub.copy_(g_new)
                 rc_sl = st["_row_cov"][b_idx * num_g : (b_idx + 1) * num_g] if is_sparse_fb else cov_prev
+                v_sub = v_rot_3d[:, :, col_off : col_off + bsz]
                 if do_refresh:
                     ax_new = _qr_axes_only(gram_sub, ax_old, ieee_qr_check=self.ieee_qr_check, allow_gpu_scholqr2=allow_fast_fb)
                     st[f"axis_{b_idx}"] = ax_new
-                    if prev_p_step >= 1 and e_prev_3d is not None:
-                        v_sub = v_rot_3d[:, :, col_off : col_off + bsz]
-                        v_rot_3d[:, :, col_off : col_off + bsz].copy_(
+                    if prev_p_step >= 1:
+                        v_sub.copy_(
                             _schur_carry_transport_blocks(
                                 e_prev_3d[:, :, col_off : col_off + bsz],
                                 v_sub,
@@ -2483,8 +2529,15 @@ class AdaPolar(Optimizer):
                             )
                         )
                 ax_r = st[f"axis_{b_idx}"].to(rdt)
-                g_parts.append(torch.bmm(y_g_3d[:, :, col_off : col_off + bsz].to(rdt), ax_r).to(y_g_3d.dtype))
-                m_parts.append(torch.bmm(y_m_3d[:, :, col_off : col_off + bsz].to(rdt), ax_r).to(y_m_3d.dtype))
+                g_sub = torch.bmm(y_g_3d[:, :, col_off : col_off + bsz].to(rdt), ax_r).to(y_g_3d.dtype)
+                if prev_p_step >= 1:
+                    m_sub = torch.bmm(e_prev_3d[:, :, col_off : col_off + bsz].to(rdt), ax_r).to(y_g_3d.dtype)
+                    _enforce_rotated_moment_realizability(v_sub, m_sub, rc_sl)
+                    m_sub.mul_(b1_eff).add_(g_sub, alpha=1.0 - b1_eff).mul_(inv_bc1)
+                else:
+                    m_sub = g_sub.clone()
+                g_parts.append(g_sub)
+                m_parts.append(m_sub)
                 if is_sparse_fb:
                     assert torch.is_tensor(rc_sl)
                     hits_sub = y_g_3d[:, :, col_off : col_off + bsz].ne(0).any(dim=-1, keepdim=True).to(dtype=rc_fb_dt)
@@ -2493,6 +2546,7 @@ class AdaPolar(Optimizer):
             g_rot_3d = torch.cat(g_parts, dim=-1)
             m_rot_3d = torch.cat(m_parts, dim=-1)
 
+        exp_avg.lerp_(grad_3d.reshape_as(exp_avg), 1.0 - b1)
         if not is_sparse_fb:
             st["_dense_cov"] = min(1e300, cov_decay * cov_prev + cov_alpha)
 
@@ -3432,6 +3486,66 @@ def _run_selftest():
     assert torch.isfinite(emb_q.weight).all() and torch.isfinite(opt_q._mat_banks[0]._row_cov).all()
     print(
         f"  [PASS] BF16 Schur-carry guard (max_ratio={max_bf16_ratio:.6f}) + rank-1 sCholQR2 (orth={orth_r1:.2e}) + q>1 sparse cov",
+        flush=True,
+    )
+
+    # 6. Rank-deficient large-scale (`loss.sum()`) rotated moment combination + non-refresh realizability guard
+    max_rd_rms_ratio = 0.0
+    for f_ref in (1, 10):
+        for nest_flag in (True, False):
+            lin_rd = nn.Linear(64, 128, bias=False).to(device)
+            conv_rd = nn.Conv2d(32, 32, kernel_size=3, padding=1, groups=2, bias=False).to(device)
+            emb_rd = nn.Embedding(40, 48).to(device)
+            mod_rd = nn.ModuleList([lin_rd, conv_rd, emb_rd])
+            opt_rd = AdaPolar(
+                mod_rd,
+                lr=1.0,
+                weight_decay=0.0,
+                basis_refresh=f_ref,
+                nesterov_2d=nest_flag,
+                max_basis_block=32,
+                io_max_basis_block=32,
+                ddp_shard=False,
+                track_dual=False,
+            )
+            g_u = torch.Generator(device=device)
+            g_u.manual_seed(2026 + f_ref * 10 + int(nest_flag))
+            for st_rd in range(1, 16):
+                u_l = torch.randn(128, 1, generator=g_u, device=device)
+                v_l = torch.randn(1, 64, generator=g_u, device=device)
+                lin_rd.weight.grad = (u_l @ v_l) * 2.5e4
+                u_c = torch.randn(32, 1, generator=g_u, device=device)
+                v_c = torch.randn(1, 144, generator=g_u, device=device)
+                conv_rd.weight.grad = ((u_c @ v_c) * 2.5e4).reshape_as(conv_rd.weight)
+                g_e = torch.zeros_like(emb_rd.weight)
+                hit_r = (st_rd * 7) % 30
+                g_e[hit_r] = torch.randn(48, generator=g_u, device=device) * 2.5e4
+                emb_rd.weight.grad = g_e
+                w_prev_l = lin_rd.weight.detach().clone()
+                w_prev_c = conv_rd.weight.detach().clone()
+                w_prev_e = emb_rd.weight.detach().clone()
+                opt_rd.step()
+                chi_t = (1.0 - 0.95**st_rd) * (
+                    (
+                        ((0.95**4) / 0.95) * _closed_form_dense_cov(st_rd - 1, 0.95, 0.95)
+                        + ((1.0 - 0.95**2) ** 2) / 0.05
+                    )
+                    / ((1.0 - 0.95 ** (st_rd + 1)) ** 2)
+                    if nest_flag
+                    else (
+                        ((0.95**2) / 0.95) * _closed_form_dense_cov(st_rd - 1, 0.95, 0.95)
+                        + ((1.0 - 0.95) ** 2) / 0.05
+                    )
+                    / ((1.0 - 0.95**st_rd) ** 2)
+                )
+                bnd_rms = math.sqrt(chi_t)
+                for w_p, w_n in ((w_prev_l, lin_rd.weight), (w_prev_c, conv_rd.weight)):
+                    rms_u = float((w_p - w_n.detach()).float().pow(2).mean().sqrt().item())
+                    max_rd_rms_ratio = max(max_rd_rms_ratio, rms_u / bnd_rms)
+                assert float((w_prev_e[39] - emb_rd.weight.detach()[39]).abs().max().item()) == 0.0
+    assert max_rd_rms_ratio <= 1.05, f"Rank-deficient large-scale update breached bound: {max_rd_rms_ratio:.3f}x"
+    print(
+        f"  [PASS] Rank-deficient large-scale (`loss.sum()`) rotated moment stability (max_rms_ratio={max_rd_rms_ratio:.4f})",
         flush=True,
     )
 
