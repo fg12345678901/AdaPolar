@@ -139,7 +139,7 @@ AdaPolar sharded optimizer state. Batch size and sharding both affect these cost
 
 | Optimizer | Peak per GPU | Tokens/s across 4 GPUs | Training time |
 | --- | ---: | ---: | ---: |
-| AdamW | 63.3 GiB | 233.4k | 30.0 h |
+| AdamW | 63.3 GiB | 233.8k | 29.9 h |
 | Muon + AdamW | 55.8 GiB | 231.5k | 30.2 h |
 | AdaPolar | 62.7 GiB | 225.6k | 31.0 h |
 

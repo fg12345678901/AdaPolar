@@ -18,8 +18,8 @@ from adapolar import AdaPolar
 optimizer = AdaPolar(model, lr=3e-3)
 ```
 
-On [LLaMA-1.2B](#results), AdaPolar matched AdamW's final validation loss in **19.9 hours
-vs. 30.0 hours**, using **36% fewer tokens**.
+On [LLaMA-1.2B](#results), AdaPolar matched AdamW's final validation loss in **20.2 hours
+vs. 29.9 hours**, using **35% fewer tokens**.
 
 [![Purple and orange start with the same momentum. Whitening separates the two. The weaker green direction persists across batches and gets a larger update than orange.](assets/overview.png)](assets/overview.png)
 
@@ -105,21 +105,22 @@ and [distributed checkpoints](docs/training.md#distributed-training).
 
 ## Results
 
-We trained LLaMA-1.2B on FineWeb-Edu with four H100s. At the same validation
-cross-entropy of **2.5331**, AdaPolar used **36% fewer tokens** and **34% less training time**.
+We trained LLaMA-1.2B on FineWeb-Edu with four H100s under shared iterate averaging
+(`PowerDualEMA`). At AdamW's final validation cross-entropy of **2.5295**, AdaPolar used
+**35% fewer tokens** and **32% less training time**.
 
-[![AdaPolar reaches validation cross-entropy 2.5331 at about 16.2B tokens. AdamW reaches it at 25.2B.](assets/llama-1.2b.svg)](assets/llama-1.2b.svg)
+[![AdaPolar reaches validation cross-entropy 2.5295 at about 16.4B tokens. AdamW reaches it at 25.2B.](assets/llama-1.2b.svg)](assets/llama-1.2b.svg)
 
 The plot shows checkpoints every 500 updates from 2.1B tokens onward.
-We estimate when AdaPolar reaches 2.5331 by linear interpolation between checkpoints.
+We estimate when AdaPolar reaches 2.5295 by linear interpolation between checkpoints.
 
-| Optimizer | Tokens to 2.5331 | Time to 2.5331 | Full 25.2B run | Final loss |
+| Optimizer | Tokens to 2.5295 | Time to 2.5295 | Full 25.2B run | Final EMA (live) |
 | --- | ---: | ---: | ---: | ---: |
-| AdamW | 25.2B | 30.0 h | 30.0 h | 2.5331 |
-| AdaPolar | **16.2B** | **19.9 h** | 31.0 h | **2.4460** |
+| AdamW | 25.2B | 29.9 h | 29.9 h | 2.5295 (2.5362) |
+| AdaPolar | **16.4B** | **20.2 h** | 31.0 h | **2.4460** (**2.4562**) |
 
-At the full token budget, AdaPolar took 3.5% longer. Its validation loss was
-**2.4562** with live weights and **2.4460** with EMA. AdamW used its final live weights.
+At the full token budget, AdaPolar took 3.7% longer and led under both shared EMA
+(**2.4460** vs. 2.5295) and unaveraged live weights (**2.4562** vs. 2.5362).
 See the [training settings and memory measurements](docs/training.md#pretraining).
 
 ## Reference implementation
