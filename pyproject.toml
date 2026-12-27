@@ -7,6 +7,7 @@ name = "adapolar"
 version = "1.0.1"
 description = "AdaPolar: Noise-Aware Polar Optimization for Deep Learning"
 readme = "README.md"
+license = {file = "LICENSE"}
 requires-python = ">=3.10"
 dependencies = ["torch>=2.6"]
 

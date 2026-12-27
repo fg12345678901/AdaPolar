@@ -125,9 +125,11 @@ See the [training settings and memory measurements](docs/training.md#pretraining
 
 ## Reference implementation
 
-[`adapolar.py`](adapolar.py) matches the implementation identified in Appendix B of
-*AdaPolar: Noise-Aware Polar Optimization for Deep Learning*. The five-step polynomial
-**Monotone-Q5** is named `monotone_s8` in the source.
+[`adapolar.py`](adapolar.py) (`v1.0.1` on `main`) adds a non-refresh realizability floor
+for rank-deficient or unnormalized gradients while matching the frozen paper tag
+`v1.0.0-paper` (`SHA256: 25f5962f...` in Appendix B of *AdaPolar: Noise-Aware Polar
+Optimization for Deep Learning*) to `< 1e-12` in FP64 on full-rank gradients. The
+five-step polynomial **Monotone-Q5** is named `monotone_s8` in the source.
 
 <details>
 <summary>Compatibility, self-tests and source checksum</summary>
@@ -156,3 +158,18 @@ Frozen paper snapshot (`git checkout v1.0.0-paper`)
 ```
 
 </details>
+
+## Citation
+
+```bibtex
+@article{gao2026adapolar,
+  title   = {AdaPolar: Noise-Aware Polar Optimization for Deep Learning},
+  author  = {Gao, Mingyu and Liu, Yijun and Cai, Changhong and Jiang, Youxin and Wang, Yilin and Zhu, Qingfu and Che, Wanxiang},
+  journal = {arXiv preprint},
+  year    = {2026}
+}
+```
+
+## License
+
+Released under the [MIT License](LICENSE).

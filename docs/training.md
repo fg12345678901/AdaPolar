@@ -143,6 +143,10 @@ AdaPolar sharded optimizer state. Batch size and sharding both affect these cost
 | Muon + AdamW | 55.8 GiB | 231.5k | 30.2 h |
 | AdaPolar | 62.7 GiB | 225.6k | 31.0 h |
 
+AdaPolar's `62.7 GiB` includes its default FP32 EMA shadow buffer (`track_dual=True`,
+about `4.6 GiB` per GPU), whereas the `AdamW` and `Muon + AdamW` memory figures above
+were recorded without EMA (`67.9 GiB` and `60.4 GiB` when tracking the same shared EMA).
+
 ### Other workloads
 
 We also used `3e-3` in the runs below. These are measured starting points.
