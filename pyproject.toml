@@ -13,6 +13,7 @@ dependencies = ["torch>=2.6"]
 
 [project.urls]
 Repository = "https://github.com/fg12345678901/AdaPolar"
+Paper = "https://arxiv.org/abs/2612.44591"
 
 [tool.setuptools]
 py-modules = ["adapolar"]

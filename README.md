@@ -3,6 +3,12 @@
 <p align="center"><strong>Noise-Aware Polar Optimization for Deep Learning</strong></p>
 
 <p align="center">
+  <a href="https://arxiv.org/abs/2612.44591"><img src="https://img.shields.io/badge/arXiv-2612.44591-b31b1b.svg" alt="arXiv:2612.44591"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+</p>
+
+<p align="center">
+  <a href="https://arxiv.org/abs/2612.44591">Paper</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="examples/train_lm.py">Train an LM</a> ·
   <a href="docs/training.md">Tuning guide</a> ·
@@ -127,8 +133,8 @@ See the [training settings and memory measurements](docs/training.md#pretraining
 
 [`adapolar.py`](adapolar.py) (`v1.0.1` on `main`) adds a non-refresh realizability floor
 for rank-deficient or unnormalized gradients while matching the frozen paper tag
-`v1.0.0-paper` (`SHA256: 25f5962f...` in Appendix B of *AdaPolar: Noise-Aware Polar
-Optimization for Deep Learning*) to `< 1e-12` in FP64 on full-rank gradients. The
+`v1.0.0-paper` (`SHA256: 25f5962f...` in Appendix B of [*AdaPolar: Noise-Aware Polar
+Optimization for Deep Learning*](https://arxiv.org/abs/2612.44591)) to `< 1e-12` in FP64 on full-rank gradients. The
 five-step polynomial **Monotone-Q5** is named `monotone_s8` in the source.
 
 <details>
@@ -165,7 +171,8 @@ Frozen paper snapshot (`git checkout v1.0.0-paper`)
 @article{gao2026adapolar,
   title   = {AdaPolar: Noise-Aware Polar Optimization for Deep Learning},
   author  = {Gao, Mingyu and Liu, Yijun and Cai, Changhong and Jiang, Youxin and Wang, Yilin and Zhu, Qingfu and Che, Wanxiang},
-  journal = {arXiv preprint},
+  journal = {arXiv preprint arXiv:2612.44591},
+  url     = {https://arxiv.org/abs/2612.44591},
   year    = {2026}
 }
 ```
